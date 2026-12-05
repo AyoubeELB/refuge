@@ -1,0 +1,20 @@
+# Configuration Apache pour /var/www/html/refuge
+Options -Indexes
+
+# Blocage de l'acces HTTP aux fichiers sensibles
+<FilesMatch "^(\.env|\.git|\.htaccess|composer\.(json|lock)|package(-lock)?\.json)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /refuge/
+
+    # Laisser passer les fichiers et dossiers reels (assets, api PHP)
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Router les routes de l'application Svelte (ex: /dashboard, /aide) vers index.html
+    RewriteRule ^ index.html [L]
+</IfModule>
