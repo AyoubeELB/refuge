@@ -1,0 +1,21 @@
+# Normalisation des fins de ligne entre Windows et macOS
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.php text eol=lf
+*.js text eol=lf
+*.svelte text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.sql text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
