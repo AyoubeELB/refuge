@@ -34,7 +34,6 @@ temp/
 *~
 
 # Documentation locale et outils internes non partages sur GitHub
-.docs/
 CLAUDE.md
 src/pages/Dashboard.svelte
 src/pages/Aide.svelte
