@@ -3,42 +3,82 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
+header('Cache-Control: no-store');
 
 require_once __DIR__ . '/config/env.php';
+require_once __DIR__ . '/core/HttpException.php';
+require_once __DIR__ . '/core/Request.php';
+require_once __DIR__ . '/core/Response.php';
+require_once __DIR__ . '/core/Auth.php';
 
-$route = $_GET['route'] ?? '';
-$route = trim($route, '/');
+/*
+ * Routes REST : index.php?route=<ressource>[&id=<id>]
+ *   GET  -> liste (ou detail si id)   POST -> creation   PUT / PATCH -> mise a jour (id requis)
+ */
+$ressources = [
+    'centres' => 'CentreController',
+    'incidents' => 'IncidentController',
+    'zones' => 'ZoneController',
+    'alertes' => 'AlerteController',
+    'communes' => 'CommuneController',
+];
 
-switch ($route) {
-    case 'health':
-        echo json_encode([
-            'status' => 'ok',
+$route = trim((string) ($_GET['route'] ?? ''), '/');
+$method = Request::method();
+
+try {
+    if (!in_array($method, ['GET', 'HEAD'], true)) {
+        Auth::verifyCsrf();
+    }
+
+    if ($route === 'health') {
+        Response::ok([
             'app' => 'REFUGE',
             'env' => env('APP_ENV', 'production'),
             'timestamp' => gmdate('c'),
-        ], JSON_UNESCAPED_UNICODE);
-        break;
+        ]);
+    } elseif (str_starts_with($route, 'auth/')) {
+        require_once __DIR__ . '/controllers/AuthController.php';
+        $auth = new AuthController();
+        $actions = [
+            'GET auth/csrf' => 'csrf',
+            'GET auth/me' => 'me',
+            'POST auth/login' => 'login',
+            'POST auth/register' => 'register',
+            'POST auth/logout' => 'logout',
+        ];
+        $cle = ($method === 'HEAD' ? 'GET' : $method) . ' ' . $route;
+        if (!isset($actions[$cle])) {
+            throw new HttpException('Route API introuvable.', 404);
+        }
+        $auth->{$actions[$cle]}();
+    } elseif (isset($ressources[$route])) {
+        $classe = $ressources[$route];
+        require_once __DIR__ . '/controllers/' . $classe . '.php';
+        $controller = new $classe();
+        $id = Request::queryId('id');
 
-    case 'centres':
-        require_once __DIR__ . '/controllers/CentreController.php';
-        (new CentreController())->index();
-        break;
-
-    case 'incidents':
-        require_once __DIR__ . '/controllers/IncidentController.php';
-        (new IncidentController())->index();
-        break;
-
-    case 'alertes':
-        require_once __DIR__ . '/controllers/AlerteController.php';
-        (new AlerteController())->index();
-        break;
-
-    default:
-        http_response_code(404);
-        echo json_encode([
-            'status' => 'error',
-            'message' => 'Route API introuvable.',
-        ], JSON_UNESCAPED_UNICODE);
-        break;
+        if (($method === 'GET' || $method === 'HEAD') && $id === null) {
+            $controller->index();
+        } elseif (($method === 'GET' || $method === 'HEAD') && method_exists($controller, 'show')) {
+            $controller->show($id);
+        } elseif ($method === 'POST' && $id === null && method_exists($controller, 'store')) {
+            $controller->store();
+        } elseif (in_array($method, ['PUT', 'PATCH'], true) && $id !== null && method_exists($controller, 'update')) {
+            $controller->update($id);
+        } else {
+            header('Allow: ' . ($route === 'communes' ? 'GET' : 'GET, POST, PUT, PATCH'));
+            throw new HttpException('Methode non autorisee pour cette route.', 405);
+        }
+    } else {
+        throw new HttpException('Route API introuvable.', 404);
+    }
+} catch (HttpException $e) {
+    Response::error($e->getMessage(), $e->getCode(), $e->getErreurs());
+} catch (PDOException $e) {
+    error_log('[REFUGE] PDO : ' . $e->getMessage());
+    Response::error('Base de donnees indisponible.', 503);
+} catch (Throwable $e) {
+    error_log('[REFUGE] ' . $e::class . ' : ' . $e->getMessage());
+    Response::error('Erreur interne du serveur.', 500);
 }
