@@ -38,6 +38,35 @@
   let nouvelleCapacite = $state(100);
   let feedback = $state('');
 
+  let incidents = $state([
+    {
+      id_incident: 1,
+      reference: 'INC-2026-001',
+      type_incident: 'Incendie de foret',
+      gravite: 'ELEVE',
+      statut: 'EN_COURS',
+      description: 'Depart de feu actif au nord du massif des Garrigues.',
+    },
+  ]);
+  let incType = $state('Incendie de foret');
+  let incGravite = $state('ELEVE');
+  let incDescription = $state('');
+
+  let alertes = $state([
+    {
+      id_alerte: 1,
+      titre: 'Vigilance incendie secteur Garrigues',
+      type_alerte: 'CONSIGNE_OFFICIELLE',
+      cible: 'Montpellier / Garrigues',
+      message: 'Evitez les zones boisees et suivez les consignes des secours.',
+      date_emission: '2026-12-06 14:00',
+    },
+  ]);
+  let alerteTitre = $state('');
+  let alerteType = $state('ALERTE');
+  let alerteCible = $state('');
+  let alerteMessage = $state('');
+
   let autorise = $derived(
     utilisateur && (utilisateur.role === 'AGENT' || utilisateur.role === 'ADMIN')
   );
@@ -117,6 +146,52 @@
     nouvelleAdresse = '';
     nouvelleCapacite = 100;
     feedback = `Centre "${nouveau.nom}" enregistre.`;
+  }
+
+  function declarerIncident(event) {
+    event.preventDefault();
+    if (!incType.trim()) return;
+    const ref = `INC-2026-${String(incidents.length + 1).padStart(3, '0')}`;
+    incidents = [
+      {
+        id_incident: Date.now(),
+        reference: ref,
+        type_incident: incType.trim(),
+        gravite: incGravite,
+        statut: 'EN_COURS',
+        description: incDescription.trim() || 'Aucune precision complementaire.',
+      },
+      ...incidents,
+    ];
+    incDescription = '';
+    feedback = `Incident ${ref} declare.`;
+  }
+
+  function majStatutIncident(idIncident, statut) {
+    incidents = incidents.map((inc) =>
+      inc.id_incident === idIncident ? { ...inc, statut } : inc
+    );
+    feedback = `Statut d'incident passe a ${statut}.`;
+  }
+
+  function publierAlerte(event) {
+    event.preventDefault();
+    if (!alerteTitre.trim() || !alerteMessage.trim()) return;
+    alertes = [
+      {
+        id_alerte: Date.now(),
+        titre: alerteTitre.trim(),
+        type_alerte: alerteType,
+        cible: alerteCible.trim() || 'Zone generale',
+        message: alerteMessage.trim(),
+        date_emission: horodatageActuel(),
+      },
+      ...alertes,
+    ];
+    alerteTitre = '';
+    alerteCible = '';
+    alerteMessage = '';
+    feedback = 'Alerte diffusee aux citoyens.';
   }
 </script>
 
@@ -267,6 +342,81 @@
         <button type="submit" class="btn">Creer le centre</button>
       </form>
     </div>
+
+    <div class="two-col">
+      <div class="card">
+        <h2>Gestion des incidents</h2>
+        <form class="stack-form" onsubmit={declarerIncident}>
+          <input type="text" required placeholder="Type d'incident" bind:value={incType} />
+          <select bind:value={incGravite} aria-label="Gravite de l'incident">
+            <option value="FAIBLE">FAIBLE</option>
+            <option value="MOYEN">MOYEN</option>
+            <option value="ELEVE">ELEVE</option>
+            <option value="CRITIQUE">CRITIQUE</option>
+          </select>
+          <textarea rows="2" placeholder="Description et contexte" bind:value={incDescription}></textarea>
+          <button type="submit" class="btn">Declarer l'incident</button>
+        </form>
+
+        <ul class="item-list">
+          {#each incidents as inc}
+            <li>
+              <div class="row-between">
+                <strong>{inc.reference} - {inc.type_incident}</strong>
+                <span class="badge badge-alerte">{inc.gravite}</span>
+              </div>
+              <p class="muted">{inc.description}</p>
+              <div class="actions-row">
+                <span class="badge badge-complet">{inc.statut}</span>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  onclick={() => majStatutIncident(inc.id_incident, 'MAITRISE')}
+                >
+                  Maitrise
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  onclick={() => majStatutIncident(inc.id_incident, 'CLOS')}
+                >
+                  Cloturer
+                </button>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>Diffusion d'alertes</h2>
+        <form class="stack-form" onsubmit={publierAlerte}>
+          <input type="text" required placeholder="Titre de l'alerte" bind:value={alerteTitre} />
+          <select bind:value={alerteType} aria-label="Niveau d'alerte">
+            <option value="INFORMATION">INFORMATION</option>
+            <option value="RECOMMANDATION">RECOMMANDATION</option>
+            <option value="ALERTE">ALERTE</option>
+            <option value="CONSIGNE_OFFICIELLE">CONSIGNE_OFFICIELLE</option>
+          </select>
+          <input type="text" placeholder="Commune ou zone ciblee" bind:value={alerteCible} />
+          <textarea rows="2" required placeholder="Message et consignes de securite" bind:value={alerteMessage}></textarea>
+          <button type="submit" class="btn">Diffuser l'alerte</button>
+        </form>
+
+        <ul class="item-list">
+          {#each alertes as alerte}
+            <li>
+              <div class="row-between">
+                <strong>{alerte.titre}</strong>
+                <span class="badge badge-alerte">{alerte.type_alerte}</span>
+              </div>
+              <p>{alerte.message}</p>
+              <small class="muted">{alerte.cible} | {alerte.date_emission}</small>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    </div>
   </section>
 {/if}
 
@@ -373,8 +523,51 @@
     gap: 0.65rem;
   }
 
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+  }
+
+  .stack-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+  }
+
+  .stack-form input,
+  .stack-form select,
+  .stack-form textarea {
+    padding: 0.5rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-family: inherit;
+  }
+
+  .item-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .item-list li {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.75rem;
+  }
+
+  .item-list p {
+    margin: 0.35rem 0;
+  }
+
   @media (max-width: 750px) {
-    .kpi-grid {
+    .kpi-grid,
+    .two-col {
       grid-template-columns: 1fr;
     }
   }
