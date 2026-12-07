@@ -98,4 +98,59 @@ class AuthController
         Auth::logout();
         Response::ok(['message' => 'Deconnexion effectuee.']);
     }
+
+    /**
+     * DELETE auth/me : suppression du compte courant (droit a l'effacement RGPD).
+     */
+    public function deleteMe(): void
+    {
+        $user = Auth::requireRole('CITOYEN', 'AGENT', 'ADMIN');
+        if ($this->model->aDesHistoriques($user['id_utilisateur'])) {
+            throw new HttpException(
+                'Suppression directe impossible : votre compte est lie au journal d audit. Contactez un administrateur.',
+                409
+            );
+        }
+        $this->model->delete($user['id_utilisateur']);
+        Auth::logout();
+        Response::ok(['message' => 'Compte et donnees personnelles supprimes.']);
+    }
+
+    /**
+     * GET auth/communes : liste des communes surveillees par l'utilisateur connecte.
+     */
+    public function communes(): void
+    {
+        $user = Auth::requireRole('CITOYEN', 'AGENT', 'ADMIN');
+        Response::ok(['communes' => $this->model->findCommunesSuivies($user['id_utilisateur'])]);
+    }
+
+    /**
+     * POST auth/communes : { id_commune }
+     */
+    public function addCommune(): void
+    {
+        $user = Auth::requireRole('CITOYEN', 'AGENT', 'ADMIN');
+        $data = (new Validator(Request::json()))
+            ->int('id_commune', 1, PHP_INT_MAX)
+            ->validated();
+
+        $this->model->ajouterCommuneSuivie($user['id_utilisateur'], $data['id_commune']);
+        Response::ok(['communes' => $this->model->findCommunesSuivies($user['id_utilisateur'])], 201);
+    }
+
+    /**
+     * DELETE auth/communes&id=<id_commune>
+     */
+    public function removeCommune(): void
+    {
+        $user = Auth::requireRole('CITOYEN', 'AGENT', 'ADMIN');
+        $idCommune = Request::queryId('id');
+        if ($idCommune === null) {
+            throw new HttpException('Parametre "id" de commune requis.', 400);
+        }
+
+        $this->model->retirerCommuneSuivie($user['id_utilisateur'], $idCommune);
+        Response::ok(['communes' => $this->model->findCommunesSuivies($user['id_utilisateur'])]);
+    }
 }

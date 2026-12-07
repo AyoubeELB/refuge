@@ -21,6 +21,8 @@ $ressources = [
     'zones' => 'ZoneController',
     'alertes' => 'AlerteController',
     'communes' => 'CommuneController',
+    'utilisateurs' => 'UtilisateurController',
+    'historique' => 'HistoriqueController',
 ];
 
 $route = trim((string) ($_GET['route'] ?? ''), '/');
@@ -43,9 +45,13 @@ try {
         $actions = [
             'GET auth/csrf' => 'csrf',
             'GET auth/me' => 'me',
+            'DELETE auth/me' => 'deleteMe',
             'POST auth/login' => 'login',
             'POST auth/register' => 'register',
             'POST auth/logout' => 'logout',
+            'GET auth/communes' => 'communes',
+            'POST auth/communes' => 'addCommune',
+            'DELETE auth/communes' => 'removeCommune',
         ];
         $cle = ($method === 'HEAD' ? 'GET' : $method) . ' ' . $route;
         if (!isset($actions[$cle])) {
@@ -66,8 +72,10 @@ try {
             $controller->store();
         } elseif (in_array($method, ['PUT', 'PATCH'], true) && $id !== null && method_exists($controller, 'update')) {
             $controller->update($id);
+        } elseif ($method === 'DELETE' && $id !== null && method_exists($controller, 'destroy')) {
+            $controller->destroy($id);
         } else {
-            header('Allow: ' . ($route === 'communes' ? 'GET' : 'GET, POST, PUT, PATCH'));
+            header('Allow: ' . ($route === 'communes' || $route === 'historique' ? 'GET' : 'GET, POST, PUT, PATCH, DELETE'));
             throw new HttpException('Methode non autorisee pour cette route.', 405);
         }
     } else {
