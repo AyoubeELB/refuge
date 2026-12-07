@@ -83,6 +83,14 @@
     { valeur: 'CONSIGNE_OFFICIELLE', label: 'Consigne officielle' },
   ];
 
+  const basePath = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+
+  function parseDateSql(str) {
+    if (!str) return new Date(0);
+    const d = new Date(String(str).replace(' ', 'T'));
+    return Number.isNaN(d.getTime()) ? new Date(0) : d;
+  }
+
   let alertes = $state([]);
   let chargement = $state(true);
   let modeDemo = $state(false);
@@ -99,16 +107,19 @@
         if (filtreCommune && a.nom_zone !== filtreCommune) return false;
         return true;
       })
-      .sort((a, b) => new Date(b.date_emission) - new Date(a.date_emission))
+      .sort((a, b) => parseDateSql(b.date_emission) - parseDateSql(a.date_emission))
   );
 
   onMount(async () => {
     try {
-      const r = await fetch('/api/index.php?route=alertes');
+      const r = await fetch(`${basePath}/api/index.php?route=alertes`);
       if (!r.ok) throw new Error('Erreur serveur');
       const json = await r.json();
       if (json.status === 'ok' && json.alertes && json.alertes.length > 0) {
-        alertes = json.alertes;
+        alertes = json.alertes.map((a) => ({
+          ...a,
+          consignes: Array.isArray(a.consignes) ? a.consignes : [],
+        }));
       } else {
         alertes = alertesDemo;
         modeDemo = true;
@@ -122,7 +133,9 @@
   });
 
   function formaterDate(str) {
-    return new Date(str).toLocaleDateString('fr-FR', {
+    const d = parseDateSql(str);
+    if (d.getTime() === 0) return String(str || '');
+    return d.toLocaleDateString('fr-FR', {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
