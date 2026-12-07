@@ -1,12 +1,15 @@
 <script>
   import { onMount } from 'svelte';
   import Accueil from './pages/Accueil.svelte';
+  import Alertes from './pages/Alertes.svelte';
+  import MentionsRgpd from './pages/MentionsRgpd.svelte';
   import Connexion from './pages/Connexion.svelte';
   import Agent from './pages/Agent.svelte';
   import Admin from './pages/Admin.svelte';
   import { chargerSession, sauvegarderSession } from './lib/authStore.js';
 
   const basePath = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+  const routesValides = ['/alertes', '/rgpd', '/connexion', '/agent', '/admin'];
 
   function getRouteFromLocation() {
     let path = window.location.pathname;
@@ -14,7 +17,7 @@
       path = path.slice(basePath.length);
     }
     path = path.replace(/\/+$/, '') || '/';
-    if (path === '/connexion' || path === '/agent' || path === '/admin') {
+    if (routesValides.includes(path)) {
       return path;
     }
     return '/';
@@ -63,6 +66,15 @@
         Portail de crise
       </a>
 
+      <a
+        href={`${basePath}/alertes`}
+        class="nav-btn"
+        class:active={currentRoute === '/alertes'}
+        onclick={(e) => navigate('/alertes', e)}
+      >
+        Alertes
+      </a>
+
       {#if utilisateur && (utilisateur.role === 'AGENT' || utilisateur.role === 'ADMIN')}
         <a
           href={`${basePath}/agent`}
@@ -98,7 +110,11 @@
 </header>
 
 <main class="container">
-  {#if currentRoute === '/connexion'}
+  {#if currentRoute === '/alertes'}
+    <Alertes />
+  {:else if currentRoute === '/rgpd'}
+    <MentionsRgpd />
+  {:else if currentRoute === '/connexion'}
     <Connexion {utilisateur} onAuthChange={handleAuthChange} />
   {:else if currentRoute === '/agent'}
     <Agent {utilisateur} />
@@ -110,6 +126,8 @@
 </main>
 
 <footer class="site-footer">
-  Projet REFUGE (SAE BUT 2 Informatique, Equipe 20). Acces libre sans creation de compte. Donnees
-  minimisees conformement au RGPD.
+  Projet REFUGE (SAE BUT 2 Informatique, Equipe 20). Acces libre sans creation de compte.
+  <a href={`${basePath}/rgpd`} onclick={(e) => navigate('/rgpd', e)}>
+    Mentions legales et RGPD
+  </a>
 </footer>
