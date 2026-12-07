@@ -124,6 +124,16 @@
     },
   ];
 
+  const zonesFallback = [
+    {
+      id_zone: 2,
+      nom_zone: 'Perimetre d evacuation Grabels Nord',
+      type_zone: 'Evacuation',
+      geometrie:
+        '{"type":"Polygon","coordinates":[[[3.760,43.675],[3.815,43.680],[3.825,43.652],[3.790,43.640],[3.755,43.650],[3.760,43.675]]]}',
+    },
+  ];
+
   const statutLibelles = {
     OUVERT: 'Ouvert',
     COMPLET: 'Complet',
@@ -132,6 +142,7 @@
 
   let centresBruts = $state([]);
   let alertesActives = $state([]);
+  let zonesActives = $state([]);
   let chargement = $state(true);
   let usingFallback = $state(false);
   let apiMessage = $state('');
@@ -237,10 +248,12 @@
 
     const centresUrl = `${basePath}/api/index.php?route=centres`;
     const alertesUrl = `${basePath}/api/index.php?route=alertes`;
+    const zonesUrl = `${basePath}/api/index.php?route=zones`;
 
-    const [centresRes, alertesRes] = await Promise.allSettled([
+    const [centresRes, alertesRes, zonesRes] = await Promise.allSettled([
       fetchJsonAvecTimeout(centresUrl),
       fetchJsonAvecTimeout(alertesUrl),
+      fetchJsonAvecTimeout(zonesUrl),
     ]);
 
     if (
@@ -266,6 +279,16 @@
       alertesActives = alertesRes.value.alertes;
     } else {
       alertesActives = alertesFallback;
+    }
+
+    if (
+      zonesRes.status === 'fulfilled' &&
+      zonesRes.value?.status === 'ok' &&
+      Array.isArray(zonesRes.value.zones)
+    ) {
+      zonesActives = zonesRes.value.zones;
+    } else {
+      zonesActives = zonesFallback;
     }
 
     derniereSync = new Intl.DateTimeFormat('fr-FR', { timeStyle: 'short' }).format(new Date());
@@ -580,6 +603,7 @@
 
     <CarteCentres
       centres={centresTries}
+      zones={zonesActives}
       {userPosition}
       {selectedCentreId}
       onSelectCentre={ouvrirFiche}
