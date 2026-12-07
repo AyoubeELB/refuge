@@ -4,6 +4,7 @@
 
   let {
     centres = [],
+    zones = [],
     userPosition = null,
     selectedCentreId = null,
     onSelectCentre = () => {},
@@ -12,6 +13,7 @@
   let mapElement;
   let mapInstance;
   let markersLayer;
+  let zonesLayer;
   let lastViewSignature = '';
 
   const statutCouleurs = {
@@ -135,6 +137,50 @@
     }
   }
 
+  function couleurZone(typeZone) {
+    const t = String(typeZone || '').toLowerCase();
+    if (t.includes('foyer')) return '#7f1d1d';
+    if (t.includes('evacuation') || t.includes('évacuation')) return '#b83227';
+    return '#d97706';
+  }
+
+  function renderZones() {
+    if (!mapInstance || !zonesLayer) return;
+    zonesLayer.clearLayers();
+
+    zones.forEach((zone) => {
+      if (!zone.geometrie) return;
+      let geo = zone.geometrie;
+      if (typeof geo === 'string') {
+        try {
+          geo = JSON.parse(geo);
+        } catch {
+          return;
+        }
+      }
+      const color = couleurZone(zone.type_zone);
+      const layer = L.geoJSON(geo, {
+        style: {
+          color,
+          weight: 2,
+          fillColor: color,
+          fillOpacity: 0.2,
+        },
+        pointToLayer: (_feature, latlng) =>
+          L.circleMarker(latlng, {
+            radius: 8,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: color,
+            fillOpacity: 0.9,
+          }),
+      });
+      const label = `<strong>${zone.nom_zone || 'Zone d incident'}</strong><br>Type : ${zone.type_zone || 'Risque'}`;
+      layer.bindPopup(label);
+      layer.addTo(zonesLayer);
+    });
+  }
+
   onMount(() => {
     mapInstance = L.map(mapElement).setView([43.65, 4.1], 7);
 
@@ -143,7 +189,9 @@
       maxZoom: 18,
     }).addTo(mapInstance);
 
+    zonesLayer = L.layerGroup().addTo(mapInstance);
     markersLayer = L.layerGroup().addTo(mapInstance);
+    renderZones();
     renderMarkers();
 
     return () => {
@@ -153,8 +201,10 @@
 
   $effect(() => {
     centres;
+    zones;
     userPosition;
     selectedCentreId;
+    renderZones();
     renderMarkers();
   });
 </script>
@@ -171,6 +221,9 @@
     <li><span class="dot dot-ouvert" aria-hidden="true"></span> Centre ouvert</li>
     <li><span class="dot dot-complet" aria-hidden="true"></span> Centre complet</li>
     <li><span class="dot dot-ferme" aria-hidden="true"></span> Centre ferme</li>
+    {#if zones.length > 0}
+      <li><span class="dot dot-zone" aria-hidden="true"></span> Zone d'incident</li>
+    {/if}
     {#if userPosition}
       <li><span class="dot dot-user" aria-hidden="true"></span> Votre position</li>
     {/if}
@@ -243,6 +296,11 @@
 
   .dot-user {
     background: #1d6fa5;
+  }
+
+  .dot-zone {
+    background: rgba(184, 50, 39, 0.35);
+    border: 2px solid #b83227;
   }
 
   :global(.leaflet-centre-popup) {

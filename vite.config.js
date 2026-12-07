@@ -131,6 +131,17 @@ const devIncidents = [
   },
 ];
 
+const devZones = [
+  {
+    id_zone: 2,
+    nom_zone: 'Perimetre d evacuation Grabels Nord',
+    type_zone: 'Evacuation',
+    geometrie:
+      '{"type":"Polygon","coordinates":[[[3.760,43.675],[3.815,43.680],[3.825,43.652],[3.790,43.640],[3.755,43.650],[3.760,43.675]]]}',
+    id_incident: 1,
+  },
+];
+
 /**
  * Repond aux appels /api/index.php en dev local (npm run dev) sans exiger PHP.
  * En production sur le VPS, Apache execute directement api/index.php avec MariaDB.
@@ -170,6 +181,10 @@ function localPhpMockPlugin() {
         }
         if (route === 'incidents') {
           res.end(JSON.stringify({ status: 'ok', incidents: devIncidents }));
+          return;
+        }
+        if (route === 'zones') {
+          res.end(JSON.stringify({ status: 'ok', zones: devZones }));
           return;
         }
 
