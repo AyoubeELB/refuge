@@ -1,4 +1,7 @@
 <script>
+  import { onMount } from 'svelte';
+  import { apiRequest } from '../lib/apiClient.js';
+
   let { utilisateur = null } = $props();
 
   let comptes = $state([
@@ -29,9 +32,11 @@
   ]);
 
   let nouvelEmail = $state('');
+  let nouveauMdp = $state('');
   let nouveauRole = $state('AGENT');
   let filtreAction = $state('');
   let message = $state('');
+  let erreur = $state('');
 
   let estAdmin = $derived(utilisateur && utilisateur.role === 'ADMIN');
 
@@ -43,30 +48,104 @@
     })
   );
 
-  function changerRole(idUtilisateur, role) {
-    comptes = comptes.map((c) => (c.id_utilisateur === idUtilisateur ? { ...c, role } : c));
-    message = `Habilitation mise a jour (${role}).`;
+  async function chargerDonneesAdmin() {
+    if (!estAdmin) return;
+    const [usersRes, histRes] = await Promise.allSettled([
+      apiRequest('utilisateurs'),
+      apiRequest('historique'),
+    ]);
+    if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value.utilisateurs)) {
+      comptes = usersRes.value.utilisateurs;
+    }
+    if (histRes.status === 'fulfilled' && Array.isArray(histRes.value.historique)) {
+      historique = histRes.value.historique;
+    }
   }
 
-  function ajouterCompte(event) {
+  onMount(chargerDonneesAdmin);
+
+  async function changerRole(idUtilisateur, role) {
+    erreur = '';
+    message = '';
+    try {
+      const res = await apiRequest('utilisateurs', {
+        method: 'PUT',
+        params: { id: idUtilisateur },
+        body: { role },
+      });
+      if (res.utilisateur) {
+        comptes = comptes.map((c) => (c.id_utilisateur === idUtilisateur ? res.utilisateur : c));
+      }
+      message = `Habilitation mise a jour (${role}).`;
+    } catch (err) {
+      if (err.network) {
+        comptes = comptes.map((c) => (c.id_utilisateur === idUtilisateur ? { ...c, role } : c));
+        message = `Habilitation mise a jour (${role}, mode local).`;
+      } else {
+        erreur = err.message || 'Impossible de modifier ce role.';
+      }
+    }
+  }
+
+  async function ajouterCompte(event) {
     event.preventDefault();
+    erreur = '';
+    message = '';
     if (!nouvelEmail.trim()) return;
-    comptes = [
-      ...comptes,
-      {
-        id_utilisateur: Date.now(),
-        email: nouvelEmail.trim().toLowerCase(),
-        role: nouveauRole,
-        date_creation: new Date().toISOString().slice(0, 10),
-      },
-    ];
+
+    const mdp = nouveauMdp.trim() || 'RefugeAgent2026';
+    try {
+      const res = await apiRequest('utilisateurs', {
+        method: 'POST',
+        body: {
+          email: nouvelEmail.trim().toLowerCase(),
+          mot_de_passe: mdp,
+          role: nouveauRole,
+        },
+      });
+      if (res.utilisateur) {
+        comptes = [res.utilisateur, ...comptes];
+      }
+      message = 'Compte cree.';
+    } catch (err) {
+      if (err.network) {
+        comptes = [
+          ...comptes,
+          {
+            id_utilisateur: Date.now(),
+            email: nouvelEmail.trim().toLowerCase(),
+            role: nouveauRole,
+            date_creation: new Date().toISOString().slice(0, 10),
+          },
+        ];
+        message = 'Compte ajoute (mode local).';
+      } else {
+        erreur = err.message || 'Creation du compte impossible.';
+        return;
+      }
+    }
     nouvelEmail = '';
-    message = 'Compte ajoute.';
+    nouveauMdp = '';
   }
 
-  function supprimerCompte(idUtilisateur) {
-    comptes = comptes.filter((c) => c.id_utilisateur !== idUtilisateur);
-    message = 'Compte retire.';
+  async function supprimerCompte(idUtilisateur) {
+    erreur = '';
+    message = '';
+    try {
+      await apiRequest('utilisateurs', {
+        method: 'DELETE',
+        params: { id: idUtilisateur },
+      });
+      comptes = comptes.filter((c) => c.id_utilisateur !== idUtilisateur);
+      message = 'Compte supprime.';
+    } catch (err) {
+      if (err.network) {
+        comptes = comptes.filter((c) => c.id_utilisateur !== idUtilisateur);
+        message = 'Compte retire (mode local).';
+      } else {
+        erreur = err.message || 'Suppression impossible.';
+      }
+    }
   }
 </script>
 
@@ -84,6 +163,9 @@
       <h1>Administration des comptes et habilitations</h1>
       <p class="muted">Administrateur connecte : <strong>{utilisateur.email}</strong></p>
 
+      {#if erreur}
+        <p class="err-box" role="alert">{erreur}</p>
+      {/if}
       {#if message}
         <p class="feedback" role="status">{message}</p>
       {/if}
@@ -96,6 +178,14 @@
           required
           placeholder="nouvel.agent@refuge.fr"
           bind:value={nouvelEmail}
+        />
+        <label class="sr-only" for="admin-new-pwd">Mot de passe provisoire</label>
+        <input
+          id="admin-new-pwd"
+          type="password"
+          minlength="10"
+          placeholder="Mot de passe provisoire (10 car. min)"
+          bind:value={nouveauMdp}
         />
         <select bind:value={nouveauRole} aria-label="Role a attribuer">
           <option value="AGENT">AGENT</option>
@@ -176,7 +266,7 @@
                 <td>{ligne.agent}</td>
                 <td>{ligne.centre}</td>
                 <td><code>{ligne.type_action}</code></td>
-                <td>{ligne.ancienne_valeur}</td>
+                <td>{ligne.ancienne_valeur || '-'}</td>
                 <td><strong>{ligne.nouvelle_valeur}</strong></td>
               </tr>
             {/each}
@@ -210,6 +300,13 @@
     border-radius: var(--radius);
   }
 
+  .err-box {
+    padding: 0.5rem 0.75rem;
+    background: var(--danger-bg);
+    color: var(--danger-text);
+    border-radius: var(--radius);
+  }
+
   .add-form {
     display: flex;
     flex-wrap: wrap;
@@ -228,7 +325,7 @@
 
   .add-form input {
     flex: 1;
-    min-width: 220px;
+    min-width: 200px;
   }
 
   .head-row {

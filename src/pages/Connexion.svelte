@@ -1,4 +1,7 @@
 <script>
+  import { onMount } from 'svelte';
+  import { apiRequest, setCsrfToken } from '../lib/apiClient.js';
+
   let { utilisateur = null, onAuthChange = () => {} } = $props();
 
   let mode = $state('connexion');
@@ -8,63 +11,178 @@
   let consentementRgpd = $state(false);
   let erreur = $state('');
   let messageSucces = $state('');
+  let enCours = $state(false);
+  let modeLocal = $state(false);
 
-  // Communes suivies par le citoyen connecte (table SURVEILLER_COMMUNE)
+  // Communes suivies par l'utilisateur connecte (table SURVEILLER_COMMUNE)
   let communesSuivies = $state([
-    { code_insee: '34172', nom: 'Montpellier', code_postal: '34000' },
-    { code_insee: '30189', nom: 'Nimes', code_postal: '30000' },
+    { id_commune: 1, code_insee: '34172', nom: 'Montpellier', code_postal: '34000' },
+    { id_commune: 4, code_insee: '30189', nom: 'Nimes', code_postal: '30000' },
   ]);
-  let nouvelleCommune = $state('');
+  let communesDisponibles = $state([]);
+  let communeSelectionnee = $state('');
+  let nouvelleCommuneLibre = $state('');
+
+  async function chargerDonneesUtilisateur() {
+    try {
+      const me = await apiRequest('auth/me');
+      modeLocal = false;
+      if (me.utilisateur) {
+        onAuthChange(me.utilisateur);
+        const [suiviesRes, communesRes] = await Promise.allSettled([
+          apiRequest('auth/communes'),
+          apiRequest('communes'),
+        ]);
+        if (suiviesRes.status === 'fulfilled' && Array.isArray(suiviesRes.value.communes)) {
+          communesSuivies = suiviesRes.value.communes;
+        }
+        if (communesRes.status === 'fulfilled' && Array.isArray(communesRes.value.communes)) {
+          communesDisponibles = communesRes.value.communes;
+        }
+      }
+    } catch {
+      modeLocal = true;
+    }
+  }
+
+  onMount(chargerDonneesUtilisateur);
+
+  function motDePasseValideInscription(mdp) {
+    return mdp.length >= 10 && /[A-Za-z]/.test(mdp) && /\d/.test(mdp);
+  }
 
   async function soumettreFormulaire(event) {
     event.preventDefault();
     erreur = '';
     messageSucces = '';
 
-    if (!email.trim() || motDePasse.length < 6) {
-      erreur = 'Veuillez saisir un email valide et un mot de passe de 6 caracteres minimum.';
+    if (!email.trim()) {
+      erreur = 'Veuillez saisir une adresse e-mail valide.';
       return;
     }
 
-    if (mode === 'inscription' && !consentementRgpd) {
-      erreur = 'Le consentement RGPD est obligatoire pour creer un compte.';
+    if (mode === 'inscription') {
+      if (!motDePasseValideInscription(motDePasse)) {
+        erreur =
+          'Le mot de passe doit contenir au moins 10 caracteres, avec au moins une lettre et un chiffre.';
+        return;
+      }
+      if (!consentementRgpd) {
+        erreur = 'Le consentement RGPD est obligatoire pour creer un compte.';
+        return;
+      }
+    } else if (motDePasse.length < 6) {
+      erreur = 'Veuillez saisir votre mot de passe.';
       return;
     }
 
-    // Mode local en attendant le branchement complet de l'endpoint PHP d'authentification
-    const profil = {
-      email: email.trim().toLowerCase(),
-      role: mode === 'inscription' ? 'CITOYEN' : roleDemo,
-      date_creation: new Date().toISOString().slice(0, 10),
-    };
-
-    onAuthChange(profil);
-    motDePasse = '';
-    messageSucces =
-      mode === 'inscription'
-        ? 'Compte citoyen cree avec succes.'
-        : 'Connexion reussie.';
+    enCours = true;
+    try {
+      const endpoint = mode === 'inscription' ? 'auth/register' : 'auth/login';
+      const payload = await apiRequest(endpoint, {
+        method: 'POST',
+        body: {
+          email: email.trim().toLowerCase(),
+          mot_de_passe: motDePasse,
+        },
+      });
+      modeLocal = false;
+      onAuthChange(payload.utilisateur);
+      motDePasse = '';
+      messageSucces =
+        mode === 'inscription' ? 'Compte citoyen cree avec succes.' : 'Connexion reussie.';
+      await chargerDonneesUtilisateur();
+    } catch (err) {
+      if (err.network) {
+        // Repli local uniquement si l'API PHP n'est pas disponible sur le poste
+        modeLocal = true;
+        onAuthChange({
+          email: email.trim().toLowerCase(),
+          role: mode === 'inscription' ? 'CITOYEN' : roleDemo,
+          date_creation: new Date().toISOString().slice(0, 10),
+        });
+        motDePasse = '';
+        messageSucces = 'Session locale ouverte (API PHP non detectee).';
+      } else {
+        erreur = err.message || 'Identifiants invalides.';
+      }
+    } finally {
+      enCours = false;
+    }
   }
 
-  function ajouterCommune(event) {
+  async function seDeconnecter() {
+    erreur = '';
+    messageSucces = '';
+    try {
+      if (!modeLocal) {
+        await apiRequest('auth/logout', { method: 'POST' });
+      }
+    } catch {
+      // On vide quand meme la session cote client
+    }
+    setCsrfToken('');
+    onAuthChange(null);
+  }
+
+  async function ajouterCommune(event) {
     event.preventDefault();
-    const valeur = nouvelleCommune.trim();
+    erreur = '';
+
+    if (!modeLocal && communeSelectionnee) {
+      try {
+        const res = await apiRequest('auth/communes', {
+          method: 'POST',
+          body: { id_commune: Number(communeSelectionnee) },
+        });
+        communesSuivies = res.communes || communesSuivies;
+        communeSelectionnee = '';
+        return;
+      } catch (err) {
+        erreur = err.message || 'Impossible d ajouter cette commune.';
+        return;
+      }
+    }
+
+    const valeur = nouvelleCommuneLibre.trim();
     if (!valeur) return;
     communesSuivies = [
       ...communesSuivies,
-      { code_insee: '00000', nom: valeur, code_postal: '-----' },
+      { id_commune: Date.now(), code_insee: '00000', nom: valeur, code_postal: '-----' },
     ];
-    nouvelleCommune = '';
+    nouvelleCommuneLibre = '';
   }
 
-  function retirerCommune(index) {
+  async function retirerCommune(commune, index) {
+    if (!modeLocal && commune.id_commune) {
+      try {
+        const res = await apiRequest('auth/communes', {
+          method: 'DELETE',
+          params: { id: commune.id_commune },
+        });
+        communesSuivies = res.communes || [];
+        return;
+      } catch (err) {
+        erreur = err.message || 'Impossible de retirer cette commune.';
+        return;
+      }
+    }
     communesSuivies = communesSuivies.filter((_, i) => i !== index);
   }
 
-  function supprimerCompte() {
-    onAuthChange(null);
-    communesSuivies = [];
-    messageSucces = 'Vos donnees de session ont ete supprimees (droit a l effacement RGPD).';
+  async function supprimerCompte() {
+    erreur = '';
+    try {
+      if (!modeLocal) {
+        await apiRequest('auth/me', { method: 'DELETE' });
+      }
+      setCsrfToken('');
+      onAuthChange(null);
+      communesSuivies = [];
+      messageSucces = 'Votre compte et vos donnees personnelles ont ete supprimes (RGPD).';
+    } catch (err) {
+      erreur = err.message || 'Suppression du compte impossible.';
+    }
   }
 </script>
 
@@ -118,20 +236,24 @@
           id="auth-pwd"
           type="password"
           required
-          minlength="6"
+          minlength={mode === 'inscription' ? 10 : 6}
           autocomplete={mode === 'connexion' ? 'current-password' : 'new-password'}
-          placeholder="Minimum 6 caracteres"
+          placeholder={mode === 'inscription'
+            ? '10 caracteres min (lettre + chiffre)'
+            : 'Votre mot de passe'}
           bind:value={motDePasse}
         />
 
-        {#if mode === 'connexion'}
-          <label for="auth-role">Role de test local</label>
+        {#if mode === 'connexion' && modeLocal}
+          <label for="auth-role">Role de secours (mode hors ligne sans PHP)</label>
           <select id="auth-role" bind:value={roleDemo}>
             <option value="CITOYEN">Citoyen enregistre</option>
             <option value="AGENT">Agent operationnel</option>
             <option value="ADMIN">Administrateur systeme</option>
           </select>
-        {:else}
+        {/if}
+
+        {#if mode === 'inscription'}
           <label class="checkbox-row">
             <input type="checkbox" bind:checked={consentementRgpd} />
             <span>
@@ -148,8 +270,12 @@
           <p class="msg-ok" role="status">{messageSucces}</p>
         {/if}
 
-        <button type="submit" class="btn">
-          {mode === 'connexion' ? 'Se connecter' : 'Creer mon compte'}
+        <button type="submit" class="btn" disabled={enCours}>
+          {enCours
+            ? 'Verification...'
+            : mode === 'connexion'
+              ? 'Se connecter'
+              : 'Creer mon compte'}
         </button>
       </form>
     </div>
@@ -163,20 +289,37 @@
             (<span class="badge badge-ouvert">{utilisateur.role}</span>)
           </p>
         </div>
-        <button type="button" class="btn btn-secondary" onclick={() => onAuthChange(null)}>
+        <button type="button" class="btn btn-secondary" onclick={seDeconnecter}>
           Se deconnecter
         </button>
       </div>
 
+      {#if erreur}
+        <p class="msg-error" role="alert">{erreur}</p>
+      {/if}
+      {#if messageSucces}
+        <p class="msg-ok" role="status">{messageSucces}</p>
+      {/if}
+
       <h2>Mes communes surveillees</h2>
       <form class="commune-form" onsubmit={ajouterCommune}>
-        <label class="sr-only" for="add-commune">Ajouter une commune a surveiller</label>
-        <input
-          id="add-commune"
-          type="text"
-          placeholder="Nom d'une commune (ex: Aix-en-Provence)"
-          bind:value={nouvelleCommune}
-        />
+        {#if !modeLocal && communesDisponibles.length > 0}
+          <label class="sr-only" for="select-commune">Choisir une commune</label>
+          <select id="select-commune" bind:value={communeSelectionnee} required>
+            <option value="">Choisir une commune...</option>
+            {#each communesDisponibles as c}
+              <option value={c.id_commune}>{c.nom} ({c.code_postal})</option>
+            {/each}
+          </select>
+        {:else}
+          <label class="sr-only" for="add-commune">Ajouter une commune a surveiller</label>
+          <input
+            id="add-commune"
+            type="text"
+            placeholder="Nom d'une commune (ex: Aix-en-Provence)"
+            bind:value={nouvelleCommuneLibre}
+          />
+        {/if}
         <button type="submit" class="btn">Ajouter</button>
       </form>
 
@@ -192,7 +335,7 @@
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
-                onclick={() => retirerCommune(index)}
+                onclick={() => retirerCommune(commune, index)}
               >
                 Retirer
               </button>
@@ -262,7 +405,8 @@
 
   .auth-form input,
   .auth-form select,
-  .commune-form input {
+  .commune-form input,
+  .commune-form select {
     padding: 0.55rem 0.75rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -277,7 +421,7 @@
   }
 
   .msg-error {
-    margin: 0;
+    margin: 0 0 0.75rem;
     padding: 0.55rem 0.75rem;
     border-radius: var(--radius);
     background: var(--danger-bg);
@@ -285,7 +429,7 @@
   }
 
   .msg-ok {
-    margin: 0;
+    margin: 0 0 0.75rem;
     padding: 0.55rem 0.75rem;
     border-radius: var(--radius);
     background: var(--ok-bg);
@@ -307,7 +451,8 @@
     margin-bottom: 0.9rem;
   }
 
-  .commune-form input {
+  .commune-form input,
+  .commune-form select {
     flex: 1;
   }
 
